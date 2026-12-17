@@ -44,6 +44,11 @@ public:
     // put on the right.
     Q_INVOKABLE QObject *openSplit(QObject *window, const QString &folder);
     Q_INVOKABLE void closeSplit(QObject *window);
+    // Tabs: more folder panes that take the place of the window's left one,
+    // one shown at a time. Each has its own folder, history, selection and
+    // file work. Returns the pane, for Main.qml to put where the first is.
+    Q_INVOKABLE QObject *openTab(QObject *window, const QString &folder);
+    Q_INVOKABLE void closeTab(QObject *window, QObject *tab);
 
 private:
     struct Pane {
@@ -57,6 +62,7 @@ private:
     struct Window {
         Pane main;
         Pane split;
+        QList<Pane> tabs;
     };
     Pane makePane(QQmlComponent &component, QQmlContext *parent, QObject *chooser = nullptr);
     Window *find(QObject *window);

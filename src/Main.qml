@@ -71,8 +71,16 @@ ApplicationWindow {
     property string viewMode: "columns"
     property real zoom: 1
 
+    // Tabs: the panes that take turns as the left one. The window's own
+    // (firstPane) is the first; Ctrl+T makes more, in their own backends.
+    // A split's right pane stays the same whichever tab is showing.
+    property var tabs: []
+    property int tabIndex: 0
+    readonly property var leftPane: tabs.length > tabIndex ? tabs[tabIndex] : firstPane
+    readonly property int tabsHeight: tabs.length > 1 ? Math.round(34 * theme.textScale) : 0
+    Component.onCompleted: tabs = [firstPane]
     // The pane keys, the sidebar and the details go to.
-    property var activePane: leftPane
+    property var activePane: firstPane
     // The right pane while the window is split.
     property var rightPane: null
     readonly property bool split: rightPane !== null
@@ -111,6 +119,46 @@ ApplicationWindow {
         }
         rightPane.focusView()
     }
+    function showTab(index) {
+        if (index < 0 || index >= tabs.length)
+            return
+        const old = leftPane
+        tabIndex = index
+        for (const pane of tabs)
+            pane.visible = pane === tabs[index]
+        if (activePane === old || !activePane)
+            activePane = leftPane
+        leftPane.focusView()
+    }
+    function openTab(path) {
+        if (chooser)
+            return
+        const pane = windows.openTab(win, path || activePane.paneBackend.path)
+        if (!pane)
+            return
+        pane.parent = tabHost
+        pane.anchors.fill = tabHost
+        pane.barLeft = sidebar.width + 1
+        tabs = tabs.concat([pane])
+        showTab(tabs.length - 1)
+    }
+    function closeTab(index) {
+        if (tabs.length < 2 || index < 0 || index >= tabs.length)
+            return
+        const pane = tabs[index]
+        const wasActive = activePane === pane
+        const next = tabs.filter(p => p !== pane)
+        // The neighbour takes over, or the one that was showing stays.
+        const target = index < tabIndex ? tabIndex - 1 : index === tabIndex ? Math.min(index, next.length - 1) : tabIndex
+        tabs = next
+        tabIndex = target
+        for (const p of next)
+            p.visible = p === next[target]
+        if (wasActive)
+            activePane = next[target]
+        windows.closeTab(win, pane)
+        leftPane.focusView()
+    }
     function closeSplit() {
         if (!rightPane)
             return
@@ -124,6 +172,20 @@ ApplicationWindow {
     Shortcut { sequence: "Escape"; enabled: win.helpVisible; onActivated: win.helpVisible = false }
     Shortcut { sequence: "Ctrl+Alt+N"; enabled: !win.typing; onActivated: win.openSplit() }
     Shortcut { sequence: "Ctrl+W"; enabled: win.split && !win.rightPane.modalOpen && !(win.activePane && win.activePane.modalOpen); onActivated: win.closeSplit() }
+    // Tabs: Ctrl+T opens one at the folder shown, Ctrl+W closes the one
+    // showing (when no split is open), Ctrl+Tab and Ctrl+Shift+Tab go round,
+    // Alt+1…9 pick one.
+    Shortcut { sequence: "Ctrl+T"; enabled: !win.typing && !chooser; onActivated: win.openTab("") }
+    Shortcut { sequence: "Ctrl+W"; enabled: !win.split && win.tabs.length > 1 && !(win.activePane && win.activePane.modalOpen); onActivated: win.closeTab(win.tabIndex) }
+    Shortcut { sequences: ["Ctrl+Tab", "Ctrl+PgDown"]; enabled: win.tabs.length > 1; onActivated: win.showTab((win.tabIndex + 1) % win.tabs.length) }
+    Shortcut { sequences: ["Ctrl+Shift+Backtab", "Ctrl+PgUp"]; enabled: win.tabs.length > 1; onActivated: win.showTab((win.tabIndex + win.tabs.length - 1) % win.tabs.length) }
+    Repeater {
+        model: 9
+        Item {
+            required property int index
+            Shortcut { sequence: "Alt+" + (index + 1); enabled: win.tabs.length > index && !win.typing; onActivated: win.showTab(index) }
+        }
+    }
     // Tab moves the keyboard: sidebar, left pane and its details column
     // (while there's an app to pick there), right pane and its details, and
     // around. Shift+Tab goes back.
@@ -167,9 +229,71 @@ ApplicationWindow {
         Keys.enabled: !!chooser
         Keys.onEscapePressed: chooser.cancel()
 
+        // The tabs, above everything else, once there's more than one.
+        Rectangle {
+            visible: win.tabs.length > 1
+            width: parent.width
+            height: win.tabsHeight
+            color: theme.darkBackground
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Qt.alpha(theme.foreground, 0.12) }
+            Row {
+                anchors.fill: parent
+                Repeater {
+                    model: win.tabs.length
+                    Rectangle {
+                        id: tab
+                        required property int index
+                        readonly property var pane: win.tabs[index]
+                        readonly property bool current: index === win.tabIndex
+                        width: Math.min(Math.round(200 * theme.textScale), (parent.width - plus.width) / Math.max(1, win.tabs.length))
+                        height: parent.height
+                        color: current ? theme.background : "transparent"
+                        Rectangle { visible: tab.current; width: parent.width; height: 2; color: theme.accent }
+                        Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Qt.alpha(theme.foreground, 0.12) }
+                        MouseArea {
+                            anchors.fill: parent
+                            acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                            onClicked: mouse => mouse.button === Qt.MiddleButton ? win.closeTab(tab.index) : win.showTab(tab.index)
+                        }
+                        FolioText {
+                            anchors.left: parent.left
+                            anchors.right: closeButton.left
+                            anchors.leftMargin: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            horizontalAlignment: Text.AlignLeft
+                            elide: Text.ElideRight
+                            color: tab.current ? theme.brightForeground : theme.secondaryForeground
+                            text: {
+                                translator.language
+                                const p = tab.pane
+                                return p && p.paneBackend.title.length > 0 ? p.paneBackend.title : qsTr("Files")
+                            }
+                        }
+                        FolioText {
+                            id: closeButton
+                            anchors.right: parent.right
+                            anchors.rightMargin: 10
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "×"
+                            color: closeMouse.containsMouse ? theme.red : theme.secondaryForeground
+                            MouseArea { id: closeMouse; anchors.fill: parent; anchors.margins: -6; hoverEnabled: true; onClicked: win.closeTab(tab.index) }
+                        }
+                    }
+                }
+                Item {
+                    id: plus
+                    width: parent.height
+                    height: parent.height
+                    FolioText { anchors.centerIn: parent; text: "+"; size: 16; color: plusMouse.containsMouse ? theme.brightForeground : theme.secondaryForeground }
+                    MouseArea { id: plusMouse; anchors.fill: parent; hoverEnabled: true; onClicked: win.openTab("") }
+                }
+            }
+        }
+
         // The bar across the top; the panes' path bars draw over it.
         readonly property int barHeight: Math.round(60 * theme.textScale)
         Rectangle {
+            y: win.tabsHeight
             width: parent.width
             height: parent.barHeight
             color: theme.background
@@ -178,6 +302,7 @@ ApplicationWindow {
 
         RowLayout {
             anchors.fill: parent
+            anchors.topMargin: win.tabsHeight
             anchors.bottomMargin: chooserBar.item ? chooserBar.item.barHeight : 0
             spacing: 0
 
@@ -190,12 +315,16 @@ ApplicationWindow {
             }
             Rectangle { Layout.topMargin: parent.parent.barHeight; Layout.fillHeight: true; implicitWidth: 1; color: Qt.alpha(theme.foreground, 0.12) }
 
-            FolderPane {
-                id: leftPane
-                barLeft: sidebar.width + 1
+            Item {
+                id: tabHost
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                focus: true
+                FolderPane {
+                    id: firstPane
+                    anchors.fill: parent
+                    barLeft: sidebar.width + 1
+                    focus: true
+                }
             }
 
             // openSplit() puts the right pane of a split here. Between the

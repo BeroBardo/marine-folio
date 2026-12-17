@@ -56,6 +56,8 @@ Windows::~Windows() {
     for (const Window &w : open) {
         if (w.main.item)
             w.main.item->disconnect(this);
+        for (const Pane &tab : w.tabs)
+            delete tab.item.data();
         delete w.split.item.data();
         delete w.main.item.data();
     }
@@ -121,6 +123,8 @@ void Windows::close(QObject *window) {
         Window w = m_windows.takeAt(i);
         // The right pane goes before the window holding it. Releasing a
         // backend also closes its preview, if one is open.
+        for (Pane &tab : w.tabs)
+            release(tab);
         release(w.split);
         release(w.main);
         return;
@@ -154,6 +158,32 @@ QObject *Windows::openSplit(QObject *window, const QString &folder) {
 void Windows::closeSplit(QObject *window) {
     if (Window *w = find(window))
         release(w->split);
+}
+
+QObject *Windows::openTab(QObject *window, const QString &folder) {
+    Window *w = find(window);
+    if (!w)
+        return nullptr;
+    Pane tab = makePane(m_pane, w->main.context);
+    if (!tab.item)
+        return nullptr;
+    tab.backend->setChoosing(w->main.backend->choosing());
+    QQmlEngine::setObjectOwnership(tab.item, QQmlEngine::CppOwnership);
+    tab.backend->navigate(folder);
+    w->tabs.append(tab);
+    return tab.item;
+}
+
+void Windows::closeTab(QObject *window, QObject *tab) {
+    Window *w = find(window);
+    if (!w)
+        return;
+    for (int i = 0; i < w->tabs.size(); ++i)
+        if (w->tabs[i].item == tab) {
+            Pane gone = w->tabs.takeAt(i);
+            release(gone);
+            return;
+        }
 }
 
 void Windows::release(Pane &pane) {

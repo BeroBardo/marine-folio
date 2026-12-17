@@ -353,7 +353,7 @@ FolioMenu {
         onTriggered: backend.folder.showHidden = !backend.folder.showHidden
     }
     FolioMenuItem {
-        shown: fileMenu.forFiles && (fileMenu.forItem || fileMenu.folder.startsWith("/"))
+        shown: !fileMenu.trashView && fileMenu.forFiles && (fileMenu.forItem || fileMenu.folder.startsWith("/"))
         text: qsTr("Properties")
         keys: "Ctrl+I"
         onTriggered: fileMenu.propertiesRequested(fileMenu.forItem ? fileMenu.paths : [fileMenu.folder])
