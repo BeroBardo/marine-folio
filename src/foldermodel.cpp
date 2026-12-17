@@ -2294,6 +2294,33 @@ void FolderModel::selectAll() {
     setSelected(paths);
 }
 
+void FolderModel::invertSelection() {
+    QSet<QString> paths;
+    for (const Entry &e : m_entries)
+        if (!m_selected.contains(e.path))
+            paths.insert(e.path);
+    setSelected(paths);
+}
+
+int FolderModel::selectMatching(const QString &pattern, bool add) {
+    const QString text = pattern.trimmed();
+    if (text.isEmpty())
+        return 0;
+    // A pattern with no wildcard matches names that contain it.
+    const QString glob = text.contains('*') || text.contains('?') || text.contains('[') ? text : "*" + text + "*";
+    const QRegularExpression match(QRegularExpression::wildcardToRegularExpression(glob),
+                                   QRegularExpression::CaseInsensitiveOption);
+    QSet<QString> paths = add ? m_selected : QSet<QString>();
+    int count = 0;
+    for (const Entry &e : m_entries)
+        if (match.match(e.name).hasMatch()) {
+            paths.insert(e.path);
+            ++count;
+        }
+    setSelected(paths);
+    return count;
+}
+
 void FolderModel::clearSelection() {
     setSelected({});
 }

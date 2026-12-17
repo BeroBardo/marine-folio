@@ -135,6 +135,10 @@ public:
     Q_INVOKABLE void selectRange(int from, int to, bool add);
     Q_INVOKABLE void selectRows(const QList<int> &rows);
     Q_INVOKABLE void selectAll();
+    // Dolphin's Invert Selection, and Select by Pattern (a glob like *.png or
+    // IMG_??.jpg, any case); `add` keeps what's selected. Returns how many matched.
+    Q_INVOKABLE void invertSelection();
+    Q_INVOKABLE int selectMatching(const QString &pattern, bool add = false);
     Q_INVOKABLE void clearSelection();
     Q_INVOKABLE bool isSelected(int row) const;
     Q_INVOKABLE QStringList selectedPaths() const;

@@ -97,7 +97,8 @@ public:
         bool back = false;
     };
     // What undo names: the kind of change, and the item or how many.
-    enum Kind { Renaming, Moving, Copying, Duplicating, MakingFolder, Compressing, Extracting, Trashing };
+    enum Kind { Renaming, Moving, Copying, Duplicating, MakingFolder, Compressing, Extracting, Trashing,
+                MakingFile, MakingLink, RenamingMany };
     struct Change {
         Kind kind;
         QString name;
@@ -179,6 +180,35 @@ public:
     Q_INVOKABLE QString suggestNewFolderName(const QString &folder) const;
     // Makes a folder named `name` in `folder`; empty string on success, or why not.
     Q_INVOKABLE QString createFolder(const QString &folder, const QString &name);
+    // Dolphin's Create New: an empty file, or a symbolic link to `target`.
+    // Empty string on success, or why not. Both can be undone.
+    Q_INVOKABLE QString suggestNewFileName(const QString &folder) const;
+    Q_INVOKABLE QString createFile(const QString &folder, const QString &name);
+    Q_INVOKABLE QString createLink(const QString &folder, const QString &name, const QString &target);
+    // Renaming many at once. `pattern` is the new name: [name] and [ext]
+    // stand for the old ones, and a run of # is a counter (## is 01, 02…)
+    // starting at `start`. `find` is replaced by `replace` in the old name
+    // first. The list is the new name of each path, in order.
+    Q_INVOKABLE static QStringList renamePreview(const QStringList &paths, const QString &pattern, const QString &find,
+                                                 const QString &replace, int start, bool regex = false);
+    // Renames each path to the name at the same place in `names`; swaps and
+    // chains are fine. One undo puts them all back. Empty string on
+    // success, or why not.
+    Q_INVOKABLE QString renameMany(const QStringList &paths, const QStringList &names);
+
+    // Dolphin's Properties. What is known at once about one item: {name, path,
+    // folder, mime, typeName, isDir, isLink, linkTarget, size, owner, group,
+    // mode (e.g. 0644), modified, accessed, changed, ownsIt, writable}.
+    Q_INVOKABLE QVariantMap properties(const QString &path) const;
+    // The size and count of everything inside (or the size of the files),
+    // found off the UI thread; arrives as measured(token, bytes, files, folders).
+    Q_INVOKABLE void measure(const QStringList &paths, int token);
+    // SHA-256, SHA-1 or MD5 of a file, found off the UI thread; arrives as
+    // checksummed(path, algorithm, hex) (hex empty if it couldn't be read).
+    Q_INVOKABLE void checksum(const QString &path, const QString &algorithm);
+    // chmod: `mode` is the permission bits (0644 as an int), `recursive`
+    // applies to what's inside a folder too. Empty string on success.
+    Q_INVOKABLE QString setMode(const QString &path, int mode, bool recursive);
 
     // The apps that can open a file, from the desktop's MIME database:
     // {id, name, isDefault}, the default first. When `knownMime` is given,
@@ -334,6 +364,8 @@ public:
                                 QList<Step> *steps = nullptr);
 
 signals:
+    void measured(int token, qint64 bytes, int files, int folders);
+    void checksummed(const QString &path, const QString &algorithm, const QString &hex);
     void busyChanged();
     void progressChanged();
     void jobFinished();

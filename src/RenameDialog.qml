@@ -13,8 +13,11 @@ FolioDialog {
     property string folder: ""
     property string problem: ""
     readonly property bool creating: folder.length > 0
+    // What's being made: "folder", "file", or "link" to `linkTarget`.
+    property string kind: "folder"
+    property string linkTarget: ""
 
-    title: creating ? qsTr("New Folder") : qsTr("Rename")
+    title: !creating ? qsTr("Rename") : kind === "file" ? qsTr("New File") : kind === "link" ? qsTr("New Link") : qsTr("New Folder")
     visible: item !== null || creating
     onScrimClicked: close()
 
@@ -31,10 +34,33 @@ FolioDialog {
         field.select(0, dot > 0 ? dot : name.length)
     }
     function openNewFolder(where) {
+        kind = "folder"
         problem = ""
         item = null
         folder = where
         field.text = fileOps.suggestNewFolderName(where)
+        field.forceActiveFocus()
+        field.selectAll()
+    }
+    function openNewFile(where) {
+        kind = "file"
+        problem = ""
+        item = null
+        folder = where
+        field.text = fileOps.suggestNewFileName(where)
+        field.forceActiveFocus()
+        const dot = fileOps.extensionStart(field.text, false)
+        field.select(0, dot > 0 ? dot : field.text.length)
+    }
+    // A symbolic link to `target`, made beside it by default.
+    function openNewLink(where, target) {
+        kind = "link"
+        linkTarget = target
+        problem = ""
+        item = null
+        folder = where
+        const name = target.slice(target.lastIndexOf("/") + 1)
+        field.text = qsTr("Link to %1").arg(name)
         field.forceActiveFocus()
         field.selectAll()
     }
@@ -44,8 +70,10 @@ FolioDialog {
         problem = ""
     }
     function submit() {
-        problem = creating ? fileOps.createFolder(folder, field.text)
-                           : fileOps.rename(item.path, field.text)
+        problem = !creating ? fileOps.rename(item.path, field.text)
+                : kind === "file" ? fileOps.createFile(folder, field.text)
+                : kind === "link" ? fileOps.createLink(folder, field.text, linkTarget)
+                : fileOps.createFolder(folder, field.text)
         if (problem.length > 0)
             return
         close()
@@ -78,7 +106,8 @@ FolioDialog {
         },
         PlainButton {
             width: Math.min(implicitWidth, dialog.actionsWidth)
-            text: dialog.creating ? qsTr("New Folder") : qsTr("Rename")
+            text: !dialog.creating ? qsTr("Rename") : dialog.kind === "file" ? qsTr("New File")
+                  : dialog.kind === "link" ? qsTr("New Link") : qsTr("New Folder")
             primary: true
             onClicked: dialog.submit()
         }

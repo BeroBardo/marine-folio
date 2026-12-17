@@ -14,6 +14,7 @@
 #include <QMimeData>
 #include <QMimeDatabase>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QSet>
 #include <QStorageInfo>
 #include <QStandardPaths>
@@ -2241,6 +2242,181 @@ QString FileOps::createFolder(const QString &folder, const QString &name) {
     return {};
 }
 
+QString FileOps::suggestNewFileName(const QString &folder) const {
+    QString name = tr("Untitled File");
+    for (int n = 2; taken(QDir(folder).filePath(name)); ++n)
+        name = tr("Untitled File %1").arg(n);
+    return name;
+}
+
+QString FileOps::createFile(const QString &folder, const QString &name) {
+    const QString clean = name.trimmed();
+    if (clean.isEmpty())
+        return {};
+    if (clean.contains('/'))
+        return tr("A name can't contain \"/\".");
+    if (!canStart(Lane::Files))
+        return tr("Try again once the work under way is done.");
+    if (!QFileInfo(folder).isDir() || inTrash(folder))
+        return tr("Files can't be made here.");
+    const QString destination = QDir::cleanPath(QDir(folder).filePath(clean));
+    if (taken(destination))
+        return tr("%1 already exists here.").arg(clean);
+    QFile file(destination);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly))
+        return tr("Couldn't create a file here.");
+    file.close();
+    remember({MakingFile, clean, 1, {identified({true, destination, {}})}});
+    emit done(folder, clean);
+    return {};
+}
+
+QString FileOps::createLink(const QString &folder, const QString &name, const QString &target) {
+    const QString clean = name.trimmed();
+    if (clean.isEmpty() || target.isEmpty())
+        return {};
+    if (clean.contains('/'))
+        return tr("A name can't contain \"/\".");
+    if (!canStart(Lane::Files))
+        return tr("Try again once the work under way is done.");
+    if (!QFileInfo(folder).isDir() || inTrash(folder))
+        return tr("Links can't be made here.");
+    const QString destination = QDir::cleanPath(QDir(folder).filePath(clean));
+    if (taken(destination))
+        return tr("%1 already exists here.").arg(clean);
+    if (::symlink(QFile::encodeName(target).constData(), QFile::encodeName(destination).constData()) != 0)
+        return tr("Couldn't create a link here.");
+    remember({MakingLink, clean, 1, {identified({true, destination, {}})}});
+    emit done(folder, clean);
+    return {};
+}
+
+QStringList FileOps::renamePreview(const QStringList &paths, const QString &pattern, const QString &find,
+                                   const QString &replace, int start, bool regex) {
+    QStringList names;
+    QRegularExpression expression;
+    if (regex && !find.isEmpty())
+        expression.setPattern(find);
+    const bool useRegex = regex && !find.isEmpty() && expression.isValid();
+    int counter = start;
+    for (const QString &path : paths) {
+        const QFileInfo info(path);
+        const QString old = info.fileName();
+        const int dot = extensionStart(old, info.isDir());
+        QString base = dot > 0 ? old.left(dot) : old;
+        const QString ext = dot > 0 ? old.mid(dot + 1) : QString();
+        if (!find.isEmpty()) {
+            if (useRegex)
+                base.replace(expression, replace);
+            else
+                base.replace(find, replace);
+        }
+        QString name = pattern.isEmpty() ? QStringLiteral("[name]") : pattern;
+        // A counter's width is its run of #, 1 for a lone one.
+        static const QRegularExpression hashes("#+");
+        QString out;
+        qsizetype last = 0;
+        QString expanded = name;
+        expanded.replace("[name]", QString(QChar(0x1)));
+        expanded.replace("[ext]", QString(QChar(0x2)));
+        auto it = hashes.globalMatch(expanded);
+        while (it.hasNext()) {
+            const auto match = it.next();
+            out += expanded.mid(last, match.capturedStart() - last);
+            out += QString::number(counter).rightJustified(int(match.capturedLength()), '0');
+            last = match.capturedEnd();
+        }
+        out += expanded.mid(last);
+        out.replace(QChar(0x1), base);
+        // Without [ext] the extension stays, so a pattern can't strip it by accident.
+        if (name.contains("[ext]"))
+            out.replace(QChar(0x2), ext);
+        else if (!ext.isEmpty())
+            out += '.' + ext;
+        names << out;
+        ++counter;
+    }
+    return names;
+}
+
+QString FileOps::renameMany(const QStringList &paths, const QStringList &names) {
+    if (paths.size() != names.size() || paths.isEmpty())
+        return {};
+    if (!canStart(Lane::Files))
+        return tr("Try again once the work under way is done.");
+    QSet<QString> targets, sources;
+    QList<int> changing;
+    for (int i = 0; i < paths.size(); ++i) {
+        const QString name = names[i].trimmed();
+        const QFileInfo info(paths[i]);
+        if (name.isEmpty())
+            return tr("A name can't be empty.");
+        if (name.contains('/'))
+            return tr("A name can't contain \"/\".");
+        const QString destination = QDir::cleanPath(QDir(info.absolutePath()).filePath(name));
+        if (targets.contains(destination))
+            return tr("%1 would be the name of more than one.").arg(name);
+        targets << destination;
+        sources << QDir::cleanPath(info.absoluteFilePath());
+        if (name != info.fileName())
+            changing << i;
+    }
+    // A name taken by something outside the batch is refused; one a batch
+    // member is leaving is fine.
+    for (int i : changing) {
+        const QString destination = QDir::cleanPath(QDir(QFileInfo(paths[i]).absolutePath()).filePath(names[i].trimmed()));
+        if (taken(destination) && !sources.contains(destination) && !sameItem(paths[i], destination))
+            return tr("%1 already exists here.").arg(names[i].trimmed());
+    }
+    if (changing.isEmpty())
+        return {};
+    // Everything goes to a temporary name first, so swaps and chains work.
+    QList<Step> steps;
+    QList<QPair<QString, QString>> staged;
+    int n = 0;
+    for (int i : changing) {
+        const QFileInfo info(paths[i]);
+        QString temp;
+        do {
+            temp = QDir(info.absolutePath()).filePath(QStringLiteral(".folio-rename-%1-%2").arg(::getpid()).arg(n++));
+        } while (taken(temp));
+        if (!QFile::rename(paths[i], temp)) {
+            for (auto it = staged.crbegin(); it != staged.crend(); ++it)
+                QFile::rename(it->second, it->first);
+            return tr("Couldn't rename %1.").arg(info.fileName());
+        }
+        staged << qMakePair(paths[i], temp);
+        steps << identified({false, temp, paths[i]});
+    }
+    QString failure;
+    int k = 0;
+    for (int i : changing) {
+        const QString destination = QDir::cleanPath(QDir(QFileInfo(paths[i]).absolutePath()).filePath(names[i].trimmed()));
+        if (!QFile::rename(staged[k].second, destination)) {
+            failure = tr("Couldn't rename %1.").arg(QFileInfo(paths[i]).fileName());
+            break;
+        }
+        steps << identified({false, destination, staged[k].second});
+        ++k;
+    }
+    if (!failure.isEmpty()) {
+        // Everything back where it was, through the temporary names again
+        // so a chain can't trip over itself.
+        for (int j = 0; j < k; ++j) {
+            const QString destination = QDir::cleanPath(QDir(QFileInfo(paths[changing[j]]).absolutePath()).filePath(names[changing[j]].trimmed()));
+            QFile::rename(destination, staged[j].second);
+        }
+        for (const auto &pair : std::as_const(staged))
+            QFile::rename(pair.second, pair.first);
+        return failure;
+    }
+    remember({RenamingMany, QString(), int(changing.size()), steps});
+    for (int i : changing)
+        emit renamed(paths[i], QDir::cleanPath(QDir(QFileInfo(paths[i]).absolutePath()).filePath(names[i].trimmed())));
+    emit done(QFileInfo(paths[changing.first()]).absolutePath(), names[changing.first()].trimmed());
+    return {};
+}
+
 // Undo and redo.
 
 // Adds a change to the undos or redos, letting go of the oldest past the
@@ -2297,6 +2473,9 @@ QString FileOps::undoName() const {
     case Compressing: return tr("Undo Compress");
     case Extracting: return tr("Undo Extract");
     case Trashing: return tr("Undo Delete");
+    case MakingFile: return tr("Undo New File");
+    case MakingLink: return tr("Undo New Link");
+    case RenamingMany: return tr("Undo Rename");
     }
     return {};
 }
@@ -2327,6 +2506,11 @@ static QString didMessage(const FileOps::Change &change, bool undoing) {
     case FileOps::Trashing:
         return undoing ? FileOps::tr("Undid moving %Ln items to the trash.", "", n)
                        : FileOps::tr("Redid moving %Ln items to the trash.", "", n);
+    case FileOps::MakingFile:
+    case FileOps::MakingLink:
+        return undoing ? FileOps::tr("Undid making %1.").arg(name) : FileOps::tr("Redid making %1.").arg(name);
+    case FileOps::RenamingMany:
+        return undoing ? FileOps::tr("Undid renaming %Ln items.", "", n) : FileOps::tr("Redid renaming %Ln items.", "", n);
     }
     return {};
 }
@@ -2518,7 +2702,7 @@ void FileOps::step(bool undoing) {
                 emit notice(didMessage(change, undoing));
             // A rename undone or redone moves the item back or on again;
             // each flipped step is now at `path`, from `other`.
-            if (change.kind == Renaming)
+            if (change.kind == Renaming || change.kind == RenamingMany)
                 for (const Step &step : result.steps.mid(result.left))
                     if (!step.trash && !step.folder)
                         emit renamed(step.other, step.path);

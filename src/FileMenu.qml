@@ -21,6 +21,10 @@ FolioMenu {
 
     signal renameRequested(var target)
     signal newFolderRequested(string folder)
+    signal newFileRequested(string folder)
+    signal newLinkRequested(string folder, string target)
+    signal propertiesRequested(var paths)
+    signal batchRenameRequested(var paths)
     signal deleteRequested(var paths)
     signal emptyTrashRequested()
     signal pinRequested(string path)
@@ -177,9 +181,14 @@ FolioMenu {
     MenuLine { shown: fileMenu.forItem && fileMenu.forFiles }
     FolioMenuItem {
         shown: !fileMenu.trashView && fileMenu.forItem && fileMenu.forFiles
-        text: qsTr("Rename…")
         keys: "F2"
-        onTriggered: fileMenu.renameRequested(fileMenu.target)
+        text: fileMenu.forSelection ? qsTr("Rename %Ln Items…", "", fileMenu.paths.length) : qsTr("Rename…")
+        onTriggered: fileMenu.forSelection ? fileMenu.batchRenameRequested(fileMenu.paths) : fileMenu.renameRequested(fileMenu.target)
+    }
+    FolioMenuItem {
+        shown: !fileMenu.trashView && fileMenu.forItem && fileMenu.forFiles && !fileMenu.forSelection
+        text: qsTr("Create Link")
+        onTriggered: fileMenu.newLinkRequested(fileMenu.folder, fileMenu.target.path)
     }
     FolioMenuItem {
         shown: !fileMenu.trashView && fileMenu.forItem && fileMenu.forFiles
@@ -217,6 +226,12 @@ FolioMenu {
         text: qsTr("New Folder")
         keys: "Ctrl+Shift+N"
         onTriggered: fileMenu.newFolderRequested(fileMenu.folder)
+    }
+    FolioMenuItem {
+        shown: !fileMenu.forItem && !fileMenu.trashView
+        text: qsTr("New File")
+        keys: "Ctrl+Shift+F"
+        onTriggered: fileMenu.newFileRequested(fileMenu.folder)
     }
     // In the trash nothing an item gets below shows, so no line opens it.
     MenuLine { shown: fileMenu.forFiles && !(fileMenu.forItem && fileMenu.trashView) }
@@ -336,6 +351,12 @@ FolioMenu {
         text: backend.folder.showHidden ? qsTr("Hide Hidden Files") : qsTr("Show Hidden Files")
         keys: "Ctrl+H"
         onTriggered: backend.folder.showHidden = !backend.folder.showHidden
+    }
+    FolioMenuItem {
+        shown: fileMenu.forFiles && (fileMenu.forItem || fileMenu.folder.startsWith("/"))
+        text: qsTr("Properties")
+        keys: "Ctrl+I"
+        onTriggered: fileMenu.propertiesRequested(fileMenu.forItem ? fileMenu.paths : [fileMenu.folder])
     }
     MenuLine { shown: fileMenu.forItem && fileMenu.forFiles }
     // Moving to the trash and deleting for good are two things: Trash

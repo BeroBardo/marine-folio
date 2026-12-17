@@ -6140,6 +6140,66 @@ private slots:
         QVERIFY(QFile::exists(clashFrom.filePath("dup.txt")));
         ops.dropClash();
     }
+
+    // Dolphin parity: batch rename, new file and link, properties and modes.
+    void dolphinParity() {
+        QTemporaryDir data, dir;
+        const auto restore = dataHomeAt(data.path());
+        FileOps::forgetHistory();
+        write(dir.filePath("a.txt"), "A");
+        write(dir.filePath("b.txt"), "B");
+        write(dir.filePath("c.png"), "C");
+        const QStringList paths{dir.filePath("a.txt"), dir.filePath("b.txt"), dir.filePath("c.png")};
+
+        // Patterns: the counter, the old name and extension, find and replace.
+        QCOMPARE(FileOps::renamePreview(paths, "photo-##", "", "", 1), QStringList({"photo-01.txt", "photo-02.txt", "photo-03.png"}));
+        QCOMPARE(FileOps::renamePreview(paths, "[name]-x.[ext]", "", "", 1), QStringList({"a-x.txt", "b-x.txt", "c-x.png"}));
+        QCOMPARE(FileOps::renamePreview(paths, "[name]", "a", "z", 1), QStringList({"z.txt", "b.txt", "c.png"}));
+        QCOMPARE(FileOps::renamePreview(paths, "[name]", "[ab]", "q", 1, true), QStringList({"q.txt", "q.txt", "c.png"}));
+
+        FileOps ops;
+        // A swap goes through, and one undo puts it back.
+        QCOMPARE(ops.renameMany({paths[0], paths[1]}, {"b.txt", "a.txt"}), QString());
+        QCOMPARE(contents(dir.filePath("a.txt")), QByteArray("B"));
+        QCOMPARE(contents(dir.filePath("b.txt")), QByteArray("A"));
+        ops.undo();
+        QTRY_COMPARE(contents(dir.filePath("a.txt")), QByteArray("A"));
+        QCOMPARE(contents(dir.filePath("b.txt")), QByteArray("B"));
+        QTRY_VERIFY(ops.busy().isEmpty());
+
+        // The same name twice, a name taken outside the batch, and "/" are refused.
+        QVERIFY(!ops.renameMany({paths[0], paths[1]}, {"x.txt", "x.txt"}).isEmpty());
+        QVERIFY(!ops.renameMany({paths[0]}, {"c.png"}).isEmpty());
+        QVERIFY(!ops.renameMany({paths[0]}, {"a/b"}).isEmpty());
+        QVERIFY(QFile::exists(dir.filePath("a.txt")));
+
+        // A new file and a link to it, each undone in one step.
+        QCOMPARE(ops.createFile(dir.path(), "new.txt"), QString());
+        QVERIFY(QFile::exists(dir.filePath("new.txt")));
+        QVERIFY(!ops.createFile(dir.path(), "new.txt").isEmpty());
+        QCOMPARE(ops.createLink(dir.path(), "to-a", dir.filePath("a.txt")), QString());
+        QVERIFY(QFileInfo(dir.filePath("to-a")).isSymLink());
+        ops.undo();
+        QTRY_VERIFY(!QFileInfo(dir.filePath("to-a")).isSymLink() && !QFile::exists(dir.filePath("to-a")));
+        QTRY_VERIFY(ops.busy().isEmpty());
+        QCOMPARE(ops.suggestNewFileName(dir.path()), QString("Untitled File"));
+
+        // Properties and permissions.
+        QCOMPARE(ops.setMode(dir.filePath("a.txt"), 0640, false), QString());
+        const QVariantMap info = ops.properties(dir.filePath("a.txt"));
+        QCOMPARE(info.value("mode").toInt(), 0640);
+        QCOMPARE(info.value("name").toString(), QString("a.txt"));
+        QVERIFY(info.value("ownsIt").toBool());
+        QSignalSpy measured(&ops, &FileOps::measured);
+        ops.measure({dir.path()}, 7);
+        QTRY_COMPARE(measured.count(), 1);
+        QCOMPARE(measured.last().at(0).toInt(), 7);
+        QVERIFY(measured.last().at(1).toLongLong() >= 3);
+        QSignalSpy summed(&ops, &FileOps::checksummed);
+        ops.checksum(dir.filePath("a.txt"), "md5");
+        QTRY_COMPARE(summed.count(), 1);
+        QCOMPARE(summed.last().at(2).toString(), QString("7fc56270e7a70fa81a5935b72eacbe29"));
+    }
 };
 
 QTEST_MAIN(FileOpsTests)

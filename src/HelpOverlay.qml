@@ -57,12 +57,16 @@ Rectangle {
             [qsTr("Add or remove one"), [["Ctrl", "~" + qsTr("click")], ["Ctrl", "Space"]]],
             [qsTr("Move without changing the selection"), [["Ctrl", "↑↓"]]],
             [qsTr("Select with a rectangle"), [["~" + qsTr("drag on empty space")]]],
-            [qsTr("Select everything"), [["Ctrl", "A"]]]
+            [qsTr("Select everything"), [["Ctrl", "A"]]],
+            [qsTr("Invert the selection"), [["Ctrl", "Shift", "A"]]],
+            [qsTr("Select by pattern, like *.png"), [["Ctrl", "Alt", "A"]]]
         ]},
         { title: qsTr("Files"), shortcuts: [
             [qsTr("Copy, cut, paste"), [["Ctrl", "C"], ["Ctrl", "X"], ["Ctrl", "V"]]],
             [qsTr("Copy the path as text"), [["Ctrl", "Shift", "C"]]],
-            [qsTr("Rename"), [["F2"]]],
+            [qsTr("Rename (several at once, if several are selected)"), [["F2"]]],
+            [qsTr("New file"), [["Ctrl", "Shift", "F"]]],
+            [qsTr("Properties and permissions"), [["Ctrl", "I"]]],
             [qsTr("Duplicate"), [["Ctrl", "Shift", "D"]]],
             [qsTr("New folder"), [["Ctrl", "Shift", "N"]]],
             [qsTr("Preview the selected file"), [["Space"]]],
