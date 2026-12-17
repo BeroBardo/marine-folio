@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtCore
 import "Format.js" as Format
 
 // Home's folders, pinned folders, views, drives and plugins' sections. The one holding the current folder stays lit while you
@@ -82,11 +83,22 @@ Rectangle {
     // Each plugin section's rows, then the row for its view.
     function sectionRows(section) { return section.view ? section.rows.concat([section.view]) : section.rows }
     readonly property var pluginRows: plugins.sections.reduce((all, section) => all.concat(sectionRows(section)), [])
-    readonly property var rows: [].concat(places.places, places.pinned, places.views, places.devices, pluginRows)
-    readonly property int pinnedAt: places.places.length
+    // The sidebar is two panes: the drives on top, the explorer (Home,
+    // Pinned, Views, plugins) under them, so the keyboard walks them in that order.
+    readonly property var rows: [].concat(places.devices, places.places, places.pinned, places.views, pluginRows)
+    readonly property int devicesAt: 0
+    readonly property int placesAt: places.devices.length
+    readonly property int pinnedAt: placesAt + places.places.length
     readonly property int viewsAt: pinnedAt + places.pinned.length
-    readonly property int devicesAt: viewsAt + places.views.length
-    readonly property int pluginsAt: devicesAt + places.devices.length
+    readonly property int pluginsAt: viewsAt + places.views.length
+
+    // How much of the sidebar the drives take, dragged at the divider.
+    property real splitFraction: 0.3
+    readonly property real topHeight: Math.max(76, Math.min(splitFraction * height, height - 200))
+    Settings {
+        category: "sidebar"
+        property alias splitFraction: sidebar.splitFraction
+    }
     // Where a plugin section's rows start in `rows`.
     function sectionAt(index) {
         let at = pluginsAt
@@ -120,13 +132,24 @@ Rectangle {
             openDrive(row)
         finish()
     }
+    function within(item, ancestor) {
+        for (let i = item; i; i = i.parent)
+            if (i === ancestor)
+                return true
+        return false
+    }
     function reveal(item) {
-        const y = item.mapToItem(column, 0, 0).y
-        if (y < flick.contentY)
-            flick.contentY = Math.max(0, y - 20)
+        // Whichever pane holds the row scrolls to show it.
+        const top = within(item, topFlick)
+        const view = top ? topFlick : flick
+        const holder = top ? driveColumn : column
+        const y = item.mapToItem(holder, 0, 0).y
+        const gap = top ? 0 : fade.height
+        if (y < view.contentY)
+            view.contentY = Math.max(0, y - 20)
         // Going down, the row stops clear of the fade at the foot.
-        else if (column.y + y + item.height > flick.contentY + flick.height - fade.height)
-            flick.contentY = column.y + y + item.height - flick.height + fade.height
+        else if (holder.y + y + item.height > view.contentY + view.height - gap)
+            view.contentY = Math.max(0, holder.y + y + item.height - view.height + gap)
     }
 
     Keys.onUpPressed: cursor = Math.max(0, cursor - 1)
@@ -150,12 +173,12 @@ Rectangle {
 
     // Alt+⏎ (or the Menu key) on a drive, a folder of Home or Pinned, or
     // Recents opens its menu beside it; the files' menu stands aside for it.
-    readonly property var keyedDrive: activeFocus && cursor >= devicesAt && cursor < pluginsAt
+    readonly property var keyedDrive: activeFocus && cursor >= devicesAt && cursor < placesAt
                                       ? driveRows.itemAt(cursor - devicesAt) : null
-    readonly property var keyedPlace: !activeFocus ? null
-                                    : cursor < pinnedAt ? homeRows.itemAt(cursor)
+    readonly property var keyedPlace: !activeFocus || cursor < placesAt ? null
+                                    : cursor < pinnedAt ? homeRows.itemAt(cursor - placesAt)
                                     : cursor < viewsAt ? pinRows.itemAt(cursor - pinnedAt) : null
-    readonly property var keyedView: activeFocus && cursor >= viewsAt && cursor < devicesAt
+    readonly property var keyedView: activeFocus && cursor >= viewsAt && cursor < pluginsAt
                                     ? viewRows.itemAt(cursor - viewsAt)
                                     : null
     function menuKey(event) {
@@ -470,9 +493,129 @@ Rectangle {
         }
     }
 
+    // The drives, in a pane of their own at the top.
+    Flickable {
+        id: topFlick
+        objectName: "driveFlick"
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        height: sidebar.topHeight
+        contentHeight: driveColumn.implicitHeight + 28
+        clip: true
+        acceptedButtons: Qt.NoButton
+        boundsBehavior: Flickable.StopAtBounds
+
+        ColumnLayout {
+            id: driveColumn
+            x: 12
+            y: 20
+            width: sidebar.width - 24
+            spacing: 1
+
+            // Each drive says how much is free under its name, where there's
+            // room for it, and while it's hovered or has the keyboard its icon
+            // becomes the button that ejects (or mounts) it. Right-clicked, it
+            // has a menu of what else can be done to it.
+            SectionLabel { Layout.topMargin: 0; text: qsTr("Devices") }
+            FolioText {
+                visible: places.devices.length === 0
+                Layout.leftMargin: 14
+                text: qsTr("No drives")
+                color: theme.secondaryForeground
+                size: 12
+            }
+            Repeater {
+                id: driveRows
+                model: places.devices
+                PlaceRow {
+                    id: driveRow
+                    required property var modelData
+                    required property int index
+                    readonly property bool unmounted: !!modelData.volume
+                    readonly property bool mounting: unmounted
+                        && ((places.mounting !== undefined && places.mounting[modelData.volume] !== undefined
+                             && (!modelData.identity || places.mounting[modelData.volume].identity === modelData.identity)
+                             && (!modelData.volumeKey || places.mounting[modelData.volume].volumeKey === modelData.volumeKey))
+                            || sidebar.pendingMounts.some(m => m.volume === modelData.volume
+                                                               && (!m.identity || !modelData.identity || m.identity === modelData.identity)
+                                                               && (!m.volumeKey || !modelData.volumeKey || m.volumeKey === modelData.volumeKey)))
+                    rowIndex: sidebar.devicesAt + index
+                    dropPath: modelData.path
+                    text: modelData.name
+                    glyph: eject.visible || mounting ? "" : modelData.icon
+                    active: !!modelData.path && sidebar.activePath === modelData.path
+                    dimmed: unmounted && !eject.hovered && !mounting
+                    onClicked: sidebar.openDrive(modelData)
+                    detail: {
+                        translator.language // Re-read when the language (and so its digits) changes.
+                        return modelData.free < 0 ? "" : Format.free(modelData.free)
+                    }
+                    TapHandler {
+                        acceptedButtons: Qt.RightButton
+                        onTapped: (point) => sidebar.showDriveMenu(driveRow.modelData, null, point.scenePosition)
+                    }
+                    IconButton {
+                        id: eject
+                        // Where the drive's own icon is, centered on it.
+                        anchors.left: parent.left
+                        anchors.leftMargin: driveRow.leftPadding + Math.round(9 * theme.textScale) - width / 2
+                        anchors.verticalCenter: parent.verticalCenter
+                        implicitWidth: Math.round(28 * theme.textScale)
+                        implicitHeight: Math.round(28 * theme.textScale)
+                        visible: !driveRow.mounting && (driveRow.unmounted || driveRow.modelData.release !== "")
+                                 && (driveRow.hovered || hovered || driveRow.keyed)
+                        glyph: driveRow.unmounted ? "mount" : "eject"
+                        text: driveRow.unmounted ? qsTr("Mount")
+                            : (driveRow.modelData.release === "eject" ? qsTr("Eject") : qsTr("Unmount"))
+                        onClicked: driveRow.unmounted
+                            ? sidebar.openDrive(driveRow.modelData)
+                            : places.eject(driveRow.modelData.path, driveRow.modelData.identity)
+                    }
+                    Spinner {
+                        id: mountingSpinner
+                        objectName: "mountSpinner"
+                        anchors.centerIn: eject
+                        visible: driveRow.mounting
+                        color: theme.foreground
+                    }
+                }
+            }
+        }
+    }
+
+    // The divider between them: drag it to give the drives more or less room.
+    Rectangle {
+        id: divider
+        anchors.top: topFlick.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        height: 1
+        color: Qt.alpha(theme.foreground, dividerDrag.drag.active || dividerHover.hovered ? 0.4 : 0.14)
+        MouseArea {
+            id: dividerDrag
+            anchors.fill: parent
+            anchors.topMargin: -5
+            anchors.bottomMargin: -5
+            cursorShape: Qt.SplitVCursor
+            drag.target: dragHandle
+            drag.axis: Drag.YAxis
+            HoverHandler { id: dividerHover; cursorShape: Qt.SplitVCursor }
+            onPositionChanged: (mouse) => {
+                const y = mapToItem(sidebar, mouse.x, mouse.y).y
+                sidebar.splitFraction = Math.max(0.1, Math.min(0.8, y / Math.max(1, sidebar.height)))
+            }
+        }
+        Item { id: dragHandle }
+    }
+
     Flickable {
         id: flick
-        anchors.fill: parent
+        objectName: "explorerFlick"
+        anchors.top: divider.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
         // A long sidebar scrolls to just above the buttons at its foot,
         // with room under the last row for the fade there.
         anchors.bottomMargin: viewButtons.item ? viewButtons.implicitHeight + viewButtons.anchors.bottomMargin * 2 : 0
@@ -505,7 +648,7 @@ Rectangle {
                     id: homeRow
                     required property var modelData
                     required property int index
-                    rowIndex: index
+                    rowIndex: sidebar.placesAt + index
                     dropPath: modelData.path
                     text: modelData.name
                     glyph: modelData.icon
@@ -619,68 +762,6 @@ Rectangle {
                         acceptedButtons: Qt.RightButton
                         enabled: viewRow.modelData.icon === "recent"
                         onTapped: (point) => sidebar.showRecentMenu(null, point.scenePosition)
-                    }
-                }
-            }
-
-            // Each drive says how much is free under its name, where there's
-            // room for it, and while it's hovered or has the keyboard its icon
-            // becomes the button that ejects (or mounts) it. Right-clicked, it
-            // has a menu of what else can be done to it.
-            SectionLabel { text: qsTr("Devices"); visible: places.devices.length > 0 }
-            Repeater {
-                id: driveRows
-                model: places.devices
-                PlaceRow {
-                    id: driveRow
-                    required property var modelData
-                    required property int index
-                    readonly property bool unmounted: !!modelData.volume
-                    readonly property bool mounting: unmounted
-                        && ((places.mounting !== undefined && places.mounting[modelData.volume] !== undefined
-                             && (!modelData.identity || places.mounting[modelData.volume].identity === modelData.identity)
-                             && (!modelData.volumeKey || places.mounting[modelData.volume].volumeKey === modelData.volumeKey))
-                            || sidebar.pendingMounts.some(m => m.volume === modelData.volume
-                                                               && (!m.identity || !modelData.identity || m.identity === modelData.identity)
-                                                               && (!m.volumeKey || !modelData.volumeKey || m.volumeKey === modelData.volumeKey)))
-                    rowIndex: sidebar.devicesAt + index
-                    dropPath: modelData.path
-                    text: modelData.name
-                    glyph: eject.visible || mounting ? "" : modelData.icon
-                    active: !!modelData.path && sidebar.activePath === modelData.path
-                    dimmed: unmounted && !eject.hovered && !mounting
-                    onClicked: sidebar.openDrive(modelData)
-                    detail: {
-                        translator.language // Re-read when the language (and so its digits) changes.
-                        return modelData.free < 0 ? "" : Format.free(modelData.free)
-                    }
-                    TapHandler {
-                        acceptedButtons: Qt.RightButton
-                        onTapped: (point) => sidebar.showDriveMenu(driveRow.modelData, null, point.scenePosition)
-                    }
-                    IconButton {
-                        id: eject
-                        // Where the drive's own icon is, centered on it.
-                        anchors.left: parent.left
-                        anchors.leftMargin: driveRow.leftPadding + Math.round(9 * theme.textScale) - width / 2
-                        anchors.verticalCenter: parent.verticalCenter
-                        implicitWidth: Math.round(28 * theme.textScale)
-                        implicitHeight: Math.round(28 * theme.textScale)
-                        visible: !driveRow.mounting && (driveRow.unmounted || driveRow.modelData.release !== "")
-                                 && (driveRow.hovered || hovered || driveRow.keyed)
-                        glyph: driveRow.unmounted ? "mount" : "eject"
-                        text: driveRow.unmounted ? qsTr("Mount")
-                            : (driveRow.modelData.release === "eject" ? qsTr("Eject") : qsTr("Unmount"))
-                        onClicked: driveRow.unmounted
-                            ? sidebar.openDrive(driveRow.modelData)
-                            : places.eject(driveRow.modelData.path, driveRow.modelData.identity)
-                    }
-                    Spinner {
-                        id: mountingSpinner
-                        objectName: "mountSpinner"
-                        anchors.centerIn: eject
-                        visible: driveRow.mounting
-                        color: theme.foreground
                     }
                 }
             }

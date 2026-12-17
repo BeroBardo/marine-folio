@@ -7081,11 +7081,16 @@ private slots:
 
         // 2. Sidebar: flickable bottom margin binds directly to the footer ViewButtons height.
         QQuickItem *sidebarFlick = findVisibleItem(sidebar, [](QQuickItem *it) {
-            return it->inherits("QQuickFlickable");
+            return it->inherits("QQuickFlickable") && it->objectName() == "explorerFlick";
         });
         QQuickItem *buttons = findViewButtons(sidebar);
-        QVERIFY(sidebarFlick && buttons);
-        QCOMPARE(sidebar->height() - sidebarFlick->height(), buttons->implicitHeight() + 24.0);
+        QQuickItem *driveFlick = findVisibleItem(sidebar, [](QQuickItem *it) {
+            return it->inherits("QQuickFlickable") && it->objectName() == "driveFlick";
+        });
+        QVERIFY(sidebarFlick && buttons && driveFlick);
+        // The drives take the top, with a hairline under them; the explorer has the rest.
+        const auto aboveExplorer = [&] { return driveFlick->height() + 1.0; };
+        QCOMPARE(sidebar->height() - sidebarFlick->height() - aboveExplorer(), buttons->implicitHeight() + 24.0);
 
         // Scaling textScale live updates ViewButtons and the sidebar's bottom margin together.
         const QString tmp = dir.filePath("shell.tmp");
@@ -7094,12 +7099,12 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(theme.textScale(), 1.5, 2000);
         QCoreApplication::processEvents();
         QCOMPARE(buttons->implicitHeight(), 39.0);
-        QCOMPARE(sidebar->height() - sidebarFlick->height(), buttons->implicitHeight() + 24.0);
+        QCOMPARE(sidebar->height() - sidebarFlick->height() - aboveExplorer(), buttons->implicitHeight() + 24.0);
 
         // Without a pane (footer unloaded), no bottom margin is reserved.
         sidebar->setProperty("pane", QVariant::fromValue(static_cast<QObject *>(nullptr)));
         QCoreApplication::processEvents();
-        QCOMPARE(sidebarFlick->height(), sidebar->height());
+        QCOMPARE(sidebarFlick->height(), sidebar->height() - aboveExplorer());
 
         QVERIFY2(host.warnings.isEmpty(), qPrintable(host.warnings.join("\n")));
     }

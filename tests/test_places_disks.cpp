@@ -771,7 +771,7 @@ private slots:
                     return null
                 }
                 function flickable() {
-                    return Array.from(sidebar.children).find(c => c.contentHeight !== undefined)
+                    return Array.from(sidebar.children).find(c => c.objectName === "explorerFlick")
                 }
             }
         )", QUrl::fromLocalFile(sourceFolder() + "/SidebarPinsTest.qml"));
@@ -821,7 +821,7 @@ private slots:
 
         // Vertical pin drags still work when the sidebar is scrollable, and
         // drops inside the sidebar's horizontal margin still hit the pin.
-        root->setProperty("sidebarHeight", 220);
+        root->setProperty("sidebarHeight", 340);
         QTRY_VERIFY(flick->property("contentHeight").toReal() > flick->height());
         QTRY_VERIFY(position("First").y() < position("Third").y());
         const QPoint thirdMargin(4, position("Third").y());
@@ -1030,12 +1030,12 @@ private slots:
             QPointer<QQuickItem> oldPinRow = rowNamed("Work");
             QPointer<QQuickItem> oldDriveRow = rowNamed("USB Drive");
             QVERIFY(placeLoader && driveLoader && oldHomeRow && oldPinRow && oldDriveRow);
-            QTRY_VERIFY(oldHomeRow->y() > 0 && oldDriveRow->y() > oldHomeRow->y());
+            QTRY_VERIFY(oldHomeRow->y() > 0 && oldDriveRow->y() > 0);
 
             // 1. Open PlaceMenu (Home & Pinned) and DriveMenu via keyboard (Alt+Return);
             //    verify neither reparents onto the Repeater delegate and both stay in bounds.
             QVERIFY(QMetaObject::invokeMethod(sidebar, "focusSidebar"));
-            sidebar->setProperty("cursor", 0);
+            sidebar->setProperty("cursor", sidebar->property("placesAt").toInt());
             QTest::keyClick(window, Qt::Key_Return, Qt::AltModifier);
             QTRY_VERIFY(placeLoader->property("active").toBool());
             QPointer<QObject> placeMenu = placeLoader->property("item").value<QObject *>();
@@ -1081,7 +1081,7 @@ private slots:
             QCOMPARE(driveMenu->property("parent").value<QQuickItem *>(), driveLoader);
 
             // 3. Re-open both menus on the rebuilt rows via keyboard and right-click.
-            sidebar->setProperty("cursor", 0);
+            sidebar->setProperty("cursor", sidebar->property("placesAt").toInt());
             QTest::keyClick(window, Qt::Key_Return, Qt::AltModifier);
             QTRY_VERIFY(placeMenu->property("visible").toBool());
             QCOMPARE(placeMenu->property("parent").value<QQuickItem *>(), placeLoader);
@@ -1100,7 +1100,7 @@ private slots:
             QQuickItem *rebuiltHomeRow = rowNamed("Documents");
             QQuickItem *rebuiltDriveRow = rowNamed("USB Drive");
             QVERIFY(rebuiltHomeRow && rebuiltDriveRow);
-            QTRY_VERIFY(rebuiltHomeRow->y() > 0 && rebuiltDriveRow->y() > rebuiltHomeRow->y());
+            QTRY_VERIFY(rebuiltHomeRow->y() > 0 && rebuiltDriveRow->y() > 0);
 
             const QPointF placeClick = rightClickRow(rebuiltHomeRow);
             QTRY_VERIFY(placeMenu->property("visible").toBool());
@@ -2518,7 +2518,7 @@ private slots:
             auto *sidebar = sideWin->findChild<QQuickItem *>("sidebar");
             QVERIFY(sidebar);
             QVERIFY(QMetaObject::invokeMethod(sidebar, "focusSidebar"));
-            sidebar->setProperty("cursor", 0);
+            sidebar->setProperty("cursor", sidebar->property("placesAt").toInt());
 
             // Shift is still physically held when Shift+F10 opens PlaceMenu.
             sideWin->setProperty("shiftDown", true);
@@ -3781,6 +3781,9 @@ private slots:
         };
         QCOMPARE(labelColor(mountedRow, "USB Drive").rgba(), theme.foreground().rgba());
         QCOMPARE(labelColor(unmountedRow, "Backup").rgba(), theme.secondaryForeground().rgba());
+        // The drives are first, so the cursor starts on one; it moves off them
+        // so a drive's icon isn't swapped for its eject button.
+        sidebar->setProperty("cursor", sidebar->property("placesAt").toInt());
         QQuickItem *mountedGlyph = glyphItem(mountedRow);
         QQuickItem *unmountedGlyph = glyphItem(unmountedRow);
         QVERIFY(mountedGlyph && unmountedGlyph);
