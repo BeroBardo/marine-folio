@@ -1,3 +1,13 @@
+# Marine Folio
+
+> **Marine Folio is an independent fork of [Folio](https://github.com/omacom/folio)** (Omarchy's file manager), made as a quick stop-gap so Folio isn't left without a maintainer. It is not affiliated with or endorsed by Omarchy or its authors. The original is MIT licensed, and so is this.
+>
+> **What it adds over upstream:** tabs (Ctrl+T, Ctrl+W, Ctrl+Tab, Alt+1…9), Properties with permissions and checksums (Ctrl+I), batch rename (F2 on a selection, with preview and one-step undo), invert selection and select by pattern (Ctrl+Shift+A, Ctrl+Alt+A), New File (Ctrl+Shift+F) and Create Link, and Show in Groups by name, kind, date or size (Ctrl+G) in the list and the grid.
+>
+> It builds the same way as Folio (`bin/build`, `bin/test`) and keeps the `folio` binary name, so it can stand in for it. New texts are English only until the translations catch up.
+
+---
+
 # Files
 
 ![Files showing a folder of photos in the grid](docs/grid.png)
