@@ -145,7 +145,8 @@ public:
     static bool isExtractableName(const QString &path);
     // Unpacks each archive beside itself: an archive of one item gives
     // that item, one of several a folder named after the archive.
-    Q_INVOKABLE void extract(const QStringList &paths);
+    // With `openWhenDone`, extracted(path) says where what was made is, once it is placed.
+    Q_INVOKABLE void extract(const QStringList &paths, bool openWhenDone = false);
     // Whether these are all files of one's own that can be made to run or
     // not: never a folder, whose x means something else, nor a link.
     Q_INVOKABLE bool canSetExecutable(const QStringList &paths) const;
@@ -364,6 +365,7 @@ public:
                                 QList<Step> *steps = nullptr);
 
 signals:
+    void extracted(const QString &path);
     void measured(int token, qint64 bytes, int files, int folders);
     void checksummed(const QString &path, const QString &algorithm, const QString &hex);
     void busyChanged();

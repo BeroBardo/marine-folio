@@ -83,21 +83,38 @@ Rectangle {
     // Each plugin section's rows, then the row for its view.
     function sectionRows(section) { return section.view ? section.rows.concat([section.view]) : section.rows }
     readonly property var pluginRows: plugins.sections.reduce((all, section) => all.concat(sectionRows(section)), [])
-    // The sidebar is two panes: the drives on top, the explorer (Home,
-    // Pinned, Views, plugins) under them, so the keyboard walks them in that order.
-    readonly property var rows: [].concat(places.devices, places.places, places.pinned, places.views, pluginRows)
+    // The sidebar is two panes: the drives, Pinned and Views (Recents, Trash)
+    // on top, the explorer (Home, plugins) under them, so the keyboard walks
+    // them in that order. A section folded away has no rows to walk.
+    function isOpen(key) { return !folded.split(",").includes(key) }
+    function toggle(key) {
+        const keys = folded.split(",").filter(k => k.length > 0)
+        const at = keys.indexOf(key)
+        if (at >= 0)
+            keys.splice(at, 1)
+        else
+            keys.push(key)
+        folded = keys.join(",")
+    }
+    property string folded: ""
+    readonly property var deviceItems: isOpen("devices") ? places.devices : []
+    readonly property var pinnedItems: isOpen("pinned") ? places.pinned : []
+    readonly property var viewItems: isOpen("views") ? places.views : []
+    readonly property var homeItems: isOpen("home") ? places.places : []
+    readonly property var rows: [].concat(deviceItems, pinnedItems, viewItems, homeItems, pluginRows)
     readonly property int devicesAt: 0
-    readonly property int placesAt: places.devices.length
-    readonly property int pinnedAt: placesAt + places.places.length
-    readonly property int viewsAt: pinnedAt + places.pinned.length
-    readonly property int pluginsAt: viewsAt + places.views.length
+    readonly property int pinnedAt: deviceItems.length
+    readonly property int viewsAt: pinnedAt + pinnedItems.length
+    readonly property int placesAt: viewsAt + viewItems.length
+    readonly property int pluginsAt: placesAt + homeItems.length
 
     // How much of the sidebar the drives take, dragged at the divider.
-    property real splitFraction: 0.3
+    property real splitFraction: 0.45
     readonly property real topHeight: Math.max(76, Math.min(splitFraction * height, height - 200))
     Settings {
         category: "sidebar"
         property alias splitFraction: sidebar.splitFraction
+        property alias folded: sidebar.folded
     }
     // Where a plugin section's rows start in `rows`.
     function sectionAt(index) {
@@ -173,12 +190,12 @@ Rectangle {
 
     // Alt+⏎ (or the Menu key) on a drive, a folder of Home or Pinned, or
     // Recents opens its menu beside it; the files' menu stands aside for it.
-    readonly property var keyedDrive: activeFocus && cursor >= devicesAt && cursor < placesAt
+    readonly property var keyedDrive: activeFocus && cursor >= devicesAt && cursor < pinnedAt
                                       ? driveRows.itemAt(cursor - devicesAt) : null
-    readonly property var keyedPlace: !activeFocus || cursor < placesAt ? null
-                                    : cursor < pinnedAt ? homeRows.itemAt(cursor - placesAt)
-                                    : cursor < viewsAt ? pinRows.itemAt(cursor - pinnedAt) : null
-    readonly property var keyedView: activeFocus && cursor >= viewsAt && cursor < pluginsAt
+    readonly property var keyedPlace: !activeFocus || cursor < pinnedAt ? null
+                                    : cursor < viewsAt ? pinRows.itemAt(cursor - pinnedAt)
+                                    : cursor >= placesAt && cursor < pluginsAt ? homeRows.itemAt(cursor - placesAt) : null
+    readonly property var keyedView: activeFocus && cursor >= viewsAt && cursor < placesAt
                                     ? viewRows.itemAt(cursor - viewsAt)
                                     : null
     function menuKey(event) {
@@ -204,7 +221,7 @@ Rectangle {
         if (keyedDrive)
             showDriveMenu(keyedDrive.modelData, keyedDrive)
         else if (keyedPlace)
-            showPlaceMenu(keyedPlace.modelData, cursor >= pinnedAt, keyedPlace, null,
+            showPlaceMenu(keyedPlace.modelData, cursor >= pinnedAt && cursor < viewsAt, keyedPlace, null,
                           event.key === Qt.Key_F10 && !!(event.modifiers & Qt.ShiftModifier))
         else if (keyedView && keyedView.modelData.icon === "recent")
             showRecentMenu(keyedView)
@@ -233,14 +250,14 @@ Rectangle {
 
     property Item draggedPin: null
     function pinAt(scenePosition) {
-        if (!flick.contains(flick.mapFromItem(null, scenePosition)))
+        if (!topFlick.contains(topFlick.mapFromItem(null, scenePosition)))
             return null
-        const y = column.mapFromItem(null, scenePosition).y
+        const y = driveColumn.mapFromItem(null, scenePosition).y
         for (let i = 0; i < pinRows.count; ++i) {
             const row = pinRows.itemAt(i)
             if (!row)
                 continue
-            const bottom = row.y + row.height + (i + 1 < pinRows.count ? column.spacing : 0)
+            const bottom = row.y + row.height + (i + 1 < pinRows.count ? driveColumn.spacing : 0)
             if (y >= row.y && y < bottom)
                 return row
         }
@@ -327,6 +344,9 @@ Rectangle {
     }
 
     component SectionLabel: FolioText {
+        id: label
+        // Folds the section away or brings it back: the arrow at its end.
+        property string key
         Layout.topMargin: 21
         Layout.leftMargin: 14
         Layout.bottomMargin: 6
@@ -334,6 +354,28 @@ Rectangle {
         size: 11
         font.letterSpacing: 1.3
         font.capitalization: Font.AllUppercase
+        Layout.fillWidth: key.length > 0
+        horizontalAlignment: Text.AlignLeft
+        readonly property bool open: key.length === 0 || sidebar.isOpen(key)
+        Item {
+            visible: label.key.length > 0
+            anchors.right: parent.right
+            anchors.rightMargin: 2
+            anchors.verticalCenter: parent.verticalCenter
+            width: 22
+            height: 22
+            Accessible.role: Accessible.Button
+            Accessible.name: label.open ? qsTr("Fold") : qsTr("Unfold")
+            Glyph {
+                anchors.centerIn: parent
+                name: "forward"
+                size: 12
+                rotation: label.open ? 90 : 0
+                color: foldHover.hovered ? theme.foreground : theme.secondaryForeground
+            }
+            HoverHandler { id: foldHover; cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: sidebar.toggle(label.key) }
+        }
     }
 
     component PlaceRow: AbstractButton {
@@ -517,7 +559,7 @@ Rectangle {
             // room for it, and while it's hovered or has the keyboard its icon
             // becomes the button that ejects (or mounts) it. Right-clicked, it
             // has a menu of what else can be done to it.
-            SectionLabel { Layout.topMargin: 0; text: qsTr("Devices") }
+            SectionLabel { Layout.topMargin: 0; key: "devices"; text: qsTr("Devices") }
             FolioText {
                 visible: places.devices.length === 0
                 Layout.leftMargin: 14
@@ -527,7 +569,7 @@ Rectangle {
             }
             Repeater {
                 id: driveRows
-                model: places.devices
+                model: sidebar.deviceItems
                 PlaceRow {
                     id: driveRow
                     required property var modelData
@@ -581,93 +623,14 @@ Rectangle {
                     }
                 }
             }
-        }
-    }
-
-    // The divider between them: drag it to give the drives more or less room.
-    Rectangle {
-        id: divider
-        anchors.top: topFlick.bottom
-        anchors.left: parent.left
-        anchors.right: parent.right
-        height: 1
-        color: Qt.alpha(theme.foreground, dividerDrag.drag.active || dividerHover.hovered ? 0.4 : 0.14)
-        MouseArea {
-            id: dividerDrag
-            anchors.fill: parent
-            anchors.topMargin: -5
-            anchors.bottomMargin: -5
-            cursorShape: Qt.SplitVCursor
-            drag.target: dragHandle
-            drag.axis: Drag.YAxis
-            HoverHandler { id: dividerHover; cursorShape: Qt.SplitVCursor }
-            onPositionChanged: (mouse) => {
-                const y = mapToItem(sidebar, mouse.x, mouse.y).y
-                sidebar.splitFraction = Math.max(0.1, Math.min(0.8, y / Math.max(1, sidebar.height)))
-            }
-        }
-        Item { id: dragHandle }
-    }
-
-    Flickable {
-        id: flick
-        objectName: "explorerFlick"
-        anchors.top: divider.bottom
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        // A long sidebar scrolls to just above the buttons at its foot,
-        // with room under the last row for the fade there.
-        anchors.bottomMargin: viewButtons.item ? viewButtons.implicitHeight + viewButtons.anchors.bottomMargin * 2 : 0
-        contentHeight: column.implicitHeight + 20 + fade.height
-        clip: true
-        acceptedButtons: Qt.NoButton
-        boundsBehavior: Flickable.StopAtBounds
-
-        ColumnLayout {
-            id: column
-            x: 12
-            y: 20
-            width: sidebar.width - 24
-            spacing: 1
-
-            // The section's label is home itself: click it to go there.
-            SectionLabel {
-                Layout.topMargin: 0
-                text: qsTr("Home")
-                color: sidebar.target.path === places.home ? theme.accent
-                     : homeHover.hovered ? theme.foreground : theme.secondaryForeground
-                Accessible.role: Accessible.Button
-                HoverHandler { id: homeHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: sidebar.go(places.home) }
-            }
-            Repeater {
-                id: homeRows
-                model: places.places
-                PlaceRow {
-                    id: homeRow
-                    required property var modelData
-                    required property int index
-                    rowIndex: sidebar.placesAt + index
-                    dropPath: modelData.path
-                    text: modelData.name
-                    glyph: modelData.icon
-                    active: sidebar.activePath === modelData.path
-                    onClicked: sidebar.go(modelData.path)
-                    TapHandler {
-                        acceptedButtons: Qt.RightButton
-                        onTapped: (point) => sidebar.showPlaceMenu(homeRow.modelData, false, null, point.scenePosition)
-                    }
-                }
-            }
 
             // Pinned folders from anywhere, kept in Folio's bookmarks. While a
             // folder is dragged over the sidebar, the section shows (even
             // empty) as the place to drop it.
-            SectionLabel { text: qsTr("Pinned"); visible: places.pinned.length > 0 || sidebar.dragging }
+            SectionLabel { key: "pinned"; text: qsTr("Pinned"); visible: places.pinned.length > 0 || sidebar.dragging }
             Repeater {
                 id: pinRows
-                model: places.pinned
+                model: sidebar.pinnedItems
                 PlaceRow {
                     id: pinRow
                     required property var modelData
@@ -744,10 +707,10 @@ Rectangle {
             }
 
             // Views: lists that aren't a folder of their own.
-            SectionLabel { text: qsTr("Views") }
+            SectionLabel { key: "views"; text: qsTr("Views") }
             Repeater {
                 id: viewRows
-                model: places.views
+                model: sidebar.viewItems
                 PlaceRow {
                     id: viewRow
                     required property var modelData
@@ -762,6 +725,86 @@ Rectangle {
                         acceptedButtons: Qt.RightButton
                         enabled: viewRow.modelData.icon === "recent"
                         onTapped: (point) => sidebar.showRecentMenu(null, point.scenePosition)
+                    }
+                }
+            }
+        }
+    }
+
+    // The divider between them: drag it to give the drives more or less room.
+    Rectangle {
+        id: divider
+        anchors.top: topFlick.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        height: 1
+        color: Qt.alpha(theme.foreground, dividerDrag.drag.active || dividerHover.hovered ? 0.4 : 0.14)
+        MouseArea {
+            id: dividerDrag
+            anchors.fill: parent
+            anchors.topMargin: -5
+            anchors.bottomMargin: -5
+            cursorShape: Qt.SplitVCursor
+            drag.target: dragHandle
+            drag.axis: Drag.YAxis
+            HoverHandler { id: dividerHover; cursorShape: Qt.SplitVCursor }
+            onPositionChanged: (mouse) => {
+                const y = mapToItem(sidebar, mouse.x, mouse.y).y
+                sidebar.splitFraction = Math.max(0.1, Math.min(0.8, y / Math.max(1, sidebar.height)))
+            }
+        }
+        Item { id: dragHandle }
+    }
+
+    Flickable {
+        id: flick
+        objectName: "explorerFlick"
+        anchors.top: divider.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        // A long sidebar scrolls to just above the buttons at its foot,
+        // with room under the last row for the fade there.
+        anchors.bottomMargin: viewButtons.item ? viewButtons.implicitHeight + viewButtons.anchors.bottomMargin * 2 : 0
+        contentHeight: column.implicitHeight + 20 + fade.height
+        clip: true
+        acceptedButtons: Qt.NoButton
+        boundsBehavior: Flickable.StopAtBounds
+
+        ColumnLayout {
+            id: column
+            x: 12
+            y: 20
+            width: sidebar.width - 24
+            spacing: 1
+
+            // The section's label is home itself: click it to go there.
+            SectionLabel {
+                Layout.topMargin: 0
+                key: "home"
+                text: qsTr("Home")
+                color: sidebar.target.path === places.home ? theme.accent
+                     : homeHover.hovered ? theme.foreground : theme.secondaryForeground
+                Accessible.role: Accessible.Button
+                HoverHandler { id: homeHover; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: sidebar.go(places.home) }
+            }
+            Repeater {
+                id: homeRows
+                model: sidebar.homeItems
+                PlaceRow {
+                    id: homeRow
+                    required property var modelData
+                    required property int index
+                    rowIndex: sidebar.placesAt + index
+                    dropPath: modelData.path
+                    text: modelData.name
+                    glyph: modelData.icon
+                    active: sidebar.activePath === modelData.path
+                    onClicked: sidebar.go(modelData.path)
+                    TapHandler {
+                        acceptedButtons: Qt.RightButton
+                        onTapped: (point) => sidebar.showPlaceMenu(homeRow.modelData, false, null, point.scenePosition)
                     }
                 }
             }

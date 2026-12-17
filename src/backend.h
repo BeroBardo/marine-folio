@@ -59,7 +59,7 @@ public:
     // Drives are called what the sidebar calls them.
     void setPlaces(Places *places);
     // Opening an archive extracts it beside itself, as this window's work.
-    void setFileOps(FileOps *fileOps) { m_fileOps = fileOps; }
+    void setFileOps(FileOps *fileOps);
 
     FolderModel *folder() { return &m_folder; }
     // The order each folder was last put in, kept in Folio's settings: a
@@ -188,6 +188,8 @@ signals:
     void navigatingChanged();
     void historyChanged();
     void newWindowRequested(const QString &path);
+    // An archive opened here has been unpacked: its folder wants a tab.
+    void tabRequested(const QString &path);
     void chosen(const QString &path);
     void selectRequested(const QString &name);
     // The preview moved to `path`, in the folder shown or a folder opened in

@@ -757,7 +757,7 @@ private slots:
             import QtQuick
             Window {
                 id: win
-                property int sidebarHeight: 480
+                property int sidebarHeight: 700
                 width: 650; height: 480; visible: true
                 Sidebar { id: sidebar; objectName: "sidebar"; width: 190; height: win.sidebarHeight }
                 function rowNamed(name) {
@@ -771,7 +771,7 @@ private slots:
                     return null
                 }
                 function flickable() {
-                    return Array.from(sidebar.children).find(c => c.objectName === "explorerFlick")
+                    return Array.from(sidebar.children).find(c => c.objectName === "driveFlick")
                 }
             }
         )", QUrl::fromLocalFile(sourceFolder() + "/SidebarPinsTest.qml"));
@@ -781,6 +781,18 @@ private slots:
         QVERIFY(QTest::qWaitForWindowExposed(window));
         auto *sidebar = root->findChild<QQuickItem *>("sidebar");
         QVERIFY(sidebar);
+        // The pins are in the top pane; give it room for all of them.
+        sidebar->setProperty("splitFraction", 0.7);
+        // A section folds away with its rows, and comes back.
+        {
+            const int all = sidebar->property("rows").toList().size();
+            const int pins = places.pinned().size();
+            QVERIFY(pins > 0);
+            QVERIFY(QMetaObject::invokeMethod(sidebar, "toggle", Q_ARG(QVariant, QString("pinned"))));
+            QCOMPARE(sidebar->property("rows").toList().size(), all - pins);
+            QVERIFY(QMetaObject::invokeMethod(sidebar, "toggle", Q_ARG(QVariant, QString("pinned"))));
+            QCOMPARE(sidebar->property("rows").toList().size(), all);
+        }
         QVariant flickResult;
         QMetaObject::invokeMethod(root.get(), "flickable", Q_RETURN_ARG(QVariant, flickResult));
         auto *flick = flickResult.value<QQuickItem *>();
@@ -821,7 +833,7 @@ private slots:
 
         // Vertical pin drags still work when the sidebar is scrollable, and
         // drops inside the sidebar's horizontal margin still hit the pin.
-        root->setProperty("sidebarHeight", 340);
+        root->setProperty("sidebarHeight", 680);
         QTRY_VERIFY(flick->property("contentHeight").toReal() > flick->height());
         QTRY_VERIFY(position("First").y() < position("Third").y());
         const QPoint thirdMargin(4, position("Third").y());
@@ -829,9 +841,10 @@ private slots:
         QTRY_COMPARE(order(), QStringList({"Second", "Third", "First"}));
         QCOMPARE(flick->property("contentY").toReal(), 0.0);
         QTRY_VERIFY(position("Second").y() < position("First").y());
+        QTest::qWait(300);
         drag(position("First"), position("Second"), position("Second"));
         QTRY_COMPARE(order(), QStringList({"First", "Second", "Third"}));
-        root->setProperty("sidebarHeight", 480);
+        root->setProperty("sidebarHeight", 700);
 
         // The first pin can move down. The keyboard cursor follows it so it
         // can be moved back up using the menu again.

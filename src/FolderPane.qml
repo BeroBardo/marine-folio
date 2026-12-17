@@ -522,6 +522,11 @@ FocusScope {
         visible: false
         source: "FileMenu.qml"
     }
+    // An archive opened here, unpacked: its folder opens in a tab of its own.
+    Connections {
+        target: backend
+        function onTabRequested(path) { if (pane.host && pane.host.openTab) pane.host.openTab(path) }
+    }
     Connections {
         target: fileMenuLoader.item
         function onRenameRequested(target) { pane.openRename(target) }

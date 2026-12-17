@@ -417,13 +417,25 @@ void Backend::open(const QString &path) {
     // opened in an archive app; not one in any drive's trash, which is
     // restored first.
     if (m_fileOps && m_fileOps->canExtract({path}) && !m_fileOps->inTrash(path)) {
-        m_fileOps->extract({path});
+        m_fileOps->extract({path}, true);
         return;
     }
     // The desktop's default app for the type, or for the nearest type it
     // belongs to.
     if (const QString problem = FileOps::openInDefaultApp(path); !problem.isEmpty())
         setMessage(problem);
+}
+
+void Backend::setFileOps(FileOps *fileOps) {
+    if (m_fileOps)
+        disconnect(m_fileOps, &FileOps::extracted, this, nullptr);
+    m_fileOps = fileOps;
+    // What opening an archive unpacked is shown in a tab of its own: the
+    // folder it made, or the folder of the one file it held.
+    if (fileOps)
+        connect(fileOps, &FileOps::extracted, this, [this](const QString &path) {
+            tabRequested(QFileInfo(path).isDir() ? path : QFileInfo(path).absolutePath());
+        });
 }
 
 void Backend::goUp() {

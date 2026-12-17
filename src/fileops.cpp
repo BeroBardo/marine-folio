@@ -1666,7 +1666,7 @@ static QString unpack(const QString &archive, const QString &into, FileOps::Job 
     return items.size() == 1 ? QDir(folder).filePath(items.first()) : folder;
 }
 
-void FileOps::extract(const QStringList &archives) {
+void FileOps::extract(const QStringList &archives, bool openWhenDone) {
     if (archives.isEmpty() || !idle())
         return;
     // Each archive is unpacked into a hidden folder of its own beside it, so
@@ -1709,7 +1709,7 @@ void FileOps::extract(const QStringList &archives) {
             }
             return result;
         },
-        [this, archives, hidden, name, count](const Outcome &result, const Job &job) {
+        [this, archives, hidden, name, count, openWhenDone](const Outcome &result, const Job &job) {
             if (job.cancelled) {
                 for (const auto &folder : hidden)
                     folder->remove();
@@ -1745,7 +1745,7 @@ void FileOps::extract(const QStringList &archives) {
             // that's there goes through all of it, and it can be stopped.
             // The hidden folders go once what's in them is placed, with
             // whatever was skipped or stopped, or once the clash is dropped.
-            const auto place = [this, items, from, hidden, name, count](const QHash<QString, Choice> &choices) {
+            const auto place = [this, items, from, hidden, name, count, openWhenDone](const QHash<QString, Choice> &choices) {
                 inBackground(
                     [name, count](const Job &) {
                         return count > 1 ? tr("Extracting %Ln archives…", "", count) : tr("Extracting %1…").arg(name);
@@ -1761,7 +1761,7 @@ void FileOps::extract(const QStringList &archives) {
                         }
                         return result;
                     },
-                    [this, from, hidden, name, count](const Outcome &result, const Job &job) {
+                    [this, from, hidden, name, count, openWhenDone](const Outcome &result, const Job &job) {
                         // The folders a merge emptied were the hidden ones'
                         // own, and went with them: there's nothing to make
                         // again. Moved out of its hidden folder, what was
@@ -1788,6 +1788,8 @@ void FileOps::extract(const QStringList &archives) {
                                                    : tr("Stopped extracting; only part was extracted."));
                         if (!result.made.isEmpty())
                             emit done(result.made.first(), result.made.last());
+                        if (openWhenDone && !job.cancelled && result.error.isEmpty() && result.made.size() >= 2)
+                            emit extracted(QDir(result.made.first()).filePath(result.made.last()));
                     });
             };
             if (clashing.isEmpty()) {
