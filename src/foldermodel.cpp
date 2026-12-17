@@ -45,6 +45,17 @@ static QString desktopRecentFile() {
 }
 
 FolderModel::FolderModel(QObject *parent) : QAbstractListModel(parent) {
+    // The groups follow whatever the rows do.
+    const auto stale = [this] {
+        if (m_groupBy != QLatin1String("none") || !m_groups.isEmpty()) {
+            m_groupsFresh = false;
+            emit groupsChanged();
+        }
+    };
+    connect(this, &QAbstractItemModel::modelReset, this, stale);
+    connect(this, &QAbstractItemModel::rowsInserted, this, stale);
+    connect(this, &QAbstractItemModel::rowsRemoved, this, stale);
+    connect(this, &QAbstractItemModel::layoutChanged, this, stale);
     // Copies, saves and downloads change a folder in bursts; wait for the
     // burst to settle instead of relisting on every event.
     m_debounce.setSingleShot(true);
@@ -196,6 +207,7 @@ QVariant FolderModel::data(const QModelIndex &index, int role) const {
     case IconRole: return e.icon;
     case DepthRole: return e.depth;
     case ExpandedRole: return m_expanded.contains(e.path);
+    case GroupRole: return m_groupBy == QLatin1String("none") ? QString() : headingAt(index.row());
     }
     return {};
 }
@@ -205,7 +217,7 @@ QHash<int, QByteArray> FolderModel::roleNames() const {
         {NameRole, "name"}, {PathRole, "path"}, {IsDirRole, "isDir"}, {SizeRole, "size"},
         {ModifiedRole, "modified"}, {KindRole, "kind"}, {MimeRole, "mime"},
         {ExtensionRole, "extension"}, {ItemCountRole, "itemCount"}, {SelectedRole, "selected"},
-        {IconRole, "icon"}, {DepthRole, "depth"}, {ExpandedRole, "expanded"},
+        {IconRole, "icon"}, {DepthRole, "depth"}, {ExpandedRole, "expanded"}, {GroupRole, "group"},
     };
 }
 
@@ -226,6 +238,100 @@ void FolderModel::setShowHidden(bool show) {
     emit showHiddenChanged();
     if (!m_parsing)
         reload();
+}
+
+// The heading an entry has under a grouping.
+QString FolderModel::headingFor(const Entry &e, const QString &mode) {
+    if (mode == QLatin1String("name")) {
+        const QString first = e.name.isEmpty() ? QString() : e.name.left(1).toUpper();
+        return !first.isEmpty() && first.at(0).isLetter() ? first : QStringLiteral("#");
+    }
+    if (mode == QLatin1String("kind")) {
+        if (e.isDir)
+            return tr("Folders");
+        static const QHash<QString, QString> names = {
+            {"image", tr("Images")}, {"video", tr("Videos")}, {"audio", tr("Audio")}, {"pdf", tr("PDF documents")},
+            {"text", tr("Text")}, {"document", tr("Documents")}, {"code", tr("Code")}, {"archive", tr("Archives")},
+            {"spreadsheet", tr("Spreadsheets")}, {"presentation", tr("Presentations")}, {"font", tr("Fonts")},
+            {"executable", tr("Programs")}, {"disc", tr("Disc images")}, {"database", tr("Databases")},
+            {"package", tr("Packages")},
+        };
+        return names.value(e.kind, tr("Other"));
+    }
+    if (mode == QLatin1String("modified")) {
+        if (!e.modified.isValid())
+            return tr("Unknown");
+        const QDate day = e.modified.date(), today = QDate::currentDate();
+        const qint64 ago = day.daysTo(today);
+        if (ago <= 0)
+            return tr("Today");
+        if (ago == 1)
+            return tr("Yesterday");
+        if (ago < 7)
+            return tr("Earlier this week");
+        if (ago < 30)
+            return tr("Earlier this month");
+        if (day.year() == today.year())
+            return tr("Earlier this year");
+        return tr("Older");
+    }
+    if (mode == QLatin1String("size")) {
+        if (e.isDir)
+            return tr("Folders");
+        if (e.size <= 0)
+            return tr("Empty");
+        if (e.size < 1000 * 1000)
+            return tr("Small (under 1 MB)");
+        if (e.size < 100 * 1000 * 1000)
+            return tr("Medium (under 100 MB)");
+        if (e.size < 1000 * 1000 * 1000)
+            return tr("Large (under 1 GB)");
+        return tr("Huge");
+    }
+    return {};
+}
+
+// An item opened in place under a folder belongs to its folder's group.
+QString FolderModel::headingAt(int row) const {
+    int at = row;
+    while (at > 0 && m_entries.at(at).depth > 0)
+        --at;
+    return headingFor(m_entries.at(at), m_groupBy);
+}
+
+void FolderModel::setGroupBy(const QString &mode) {
+    if (mode == m_groupBy || !groupModes().contains(mode))
+        return;
+    m_groupBy = mode;
+    m_groupsFresh = false;
+    emit groupByChanged();
+    emit groupsChanged();
+    if (!m_entries.isEmpty())
+        emit dataChanged(index(0), index(int(m_entries.size()) - 1), {GroupRole});
+}
+
+QVariantList FolderModel::groups() const {
+    if (m_groupBy == QLatin1String("none")) {
+        m_groups.clear();
+        return m_groups;
+    }
+    if (m_groupsFresh)
+        return m_groups;
+    m_groups.clear();
+    QString last;
+    int start = 0;
+    for (int row = 0; row < m_entries.size(); ++row) {
+        const QString heading = headingAt(row);
+        if (row > 0 && heading != last) {
+            m_groups << QVariantMap{{"label", last}, {"start", start}, {"count", row - start}};
+            start = row;
+        }
+        last = heading;
+    }
+    if (!m_entries.isEmpty())
+        m_groups << QVariantMap{{"label", last}, {"start", start}, {"count", int(m_entries.size()) - start}};
+    m_groupsFresh = true;
+    return m_groups;
 }
 
 void FolderModel::setSortMode(const QString &sort) {

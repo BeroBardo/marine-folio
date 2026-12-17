@@ -35,6 +35,31 @@ FocusScope {
         // from the keyboard is said over the files, where the eyes are.
         sortSaid.say(currentSort.glyph, currentSort.tip)
     }
+    // Show in groups: the order is made to fit, so each group is whole.
+    readonly property var groupOrders: [
+        { mode: "none", label: qsTr("No groups") },
+        { mode: "name", label: qsTr("By name") },
+        { mode: "kind", label: qsTr("By kind") },
+        { mode: "modified", label: qsTr("By date") },
+        { mode: "size", label: qsTr("By size") }
+    ]
+    function chooseGroup(mode) {
+        if (!host)
+            return
+        host.groupBy = mode
+        const sort = backend.folder.sortMode
+        if (mode === "name" || mode === "kind" || mode === "size")
+            backend.chooseSort(mode)
+        else if (mode === "modified" && sort !== "modified" && sort !== "oldest")
+            backend.chooseSort("modified")
+    }
+    function stepGroup() {
+        const i = groupOrders.findIndex(o => o.mode === backend.folder.groupBy)
+        const next = groupOrders[(i + 1) % groupOrders.length]
+        chooseGroup(next.mode)
+        sortSaid.say("folder", next.label)
+    }
+    Binding { target: backend.folder; property: "groupBy"; value: pane.host ? pane.host.groupBy : "none" }
     function toggleFoldersFirst() {
         backend.setFoldersFirst(!backend.folder.foldersFirst)
         sortSaid.say("folder", backend.folder.foldersFirst ? qsTr("Folders first") : qsTr("Folders mixed in"))
@@ -303,6 +328,7 @@ FocusScope {
     // is typed to narrow the folder.
     Shortcut { sequence: "Ctrl+S"; enabled: pane.viewKeys; onActivated: pane.stepSort(1) }
     Shortcut { sequence: "Ctrl+Shift+S"; enabled: pane.viewKeys; onActivated: pane.stepSort(-1) }
+    Shortcut { sequence: "Ctrl+G"; enabled: pane.viewKeys; onActivated: pane.stepGroup() }
     Shortcut { sequence: "Ctrl+Alt+S"; enabled: pane.viewKeys; onActivated: pane.toggleFoldersFirst() }
     Shortcut { sequences: ["F5", "Refresh"]; enabled: pane.viewKeys; onActivated: { backend.folder.reload(); places.refresh(); plugins.refresh() } }
     // A letter or a digit typed over the files narrows the folder to the
@@ -796,6 +822,7 @@ FocusScope {
             Layout.rightMargin: pane.viewMode === "columns" ? 0 : 24
             source: pane.viewMode === "list" ? "FolderList.qml"
                   : pane.viewMode === "columns" ? "FolderColumns.qml"
+                  : backend.folder.groupBy !== "none" ? "GroupedGrid.qml"
                   : "FolderGrid.qml"
             // A new view picks up the selection the old one had.
             onLoaded: {

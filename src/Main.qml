@@ -70,6 +70,8 @@ ApplicationWindow {
     // Columns on a first launch; after that, whichever view was used last.
     property string viewMode: "columns"
     property real zoom: 1
+    // Show in groups, as Dolphin has it: none, name, kind, modified or size.
+    property string groupBy: "none"
 
     // Tabs: the panes that take turns as the left one. The window's own
     // (firstPane) is the first; Ctrl+T makes more, in their own backends.
@@ -101,6 +103,7 @@ ApplicationWindow {
     Settings {
         property alias viewMode: win.viewMode
         property alias zoom: win.zoom
+        property alias groupBy: win.groupBy
     }
 
     // Ctrl+Alt+N: a second pane on the right, starting where the active

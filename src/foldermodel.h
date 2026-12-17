@@ -30,6 +30,12 @@ class FolderModel : public QAbstractListModel, public QQmlParserStatus {
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
     Q_PROPERTY(bool showHidden READ showHidden WRITE setShowHidden NOTIFY showHiddenChanged)
     Q_PROPERTY(QString sortMode READ sortMode WRITE setSortMode NOTIFY sortModeChanged)
+    // Dolphin's Show in Groups: "none", "name", "kind", "modified" or "size".
+    // Neighbouring items with the same heading form a group; `groups` lists
+    // them as {label, start, count}, in order, and each row's `group` role is
+    // its heading. Empty when not grouping.
+    Q_PROPERTY(QString groupBy READ groupBy WRITE setGroupBy NOTIFY groupByChanged)
+    Q_PROPERTY(QVariantList groups READ groups NOTIFY groupsChanged)
     Q_PROPERTY(bool foldersFirst READ foldersFirst WRITE setFoldersFirst NOTIFY foldersFirstChanged)
     Q_PROPERTY(int selectedCount READ selectedCount NOTIFY selectionChanged)
     // Set, the folder lists what matches it here and in every folder below.
@@ -62,6 +68,7 @@ public:
         IconRole,
         DepthRole,
         ExpandedRole,
+        GroupRole,
     };
 
     struct Entry {
@@ -98,6 +105,12 @@ public:
     QString error() const { return m_error; }
     bool showHidden() const { return m_showHidden; }
     void setShowHidden(bool show);
+    QString groupBy() const { return m_groupBy; }
+    void setGroupBy(const QString &mode);
+    QVariantList groups() const;
+    static QStringList groupModes() { return {"none", "name", "kind", "modified", "size"}; }
+    // The heading of an entry under a grouping, without its tree context.
+    static QString headingFor(const Entry &entry, const QString &mode);
     QString sortMode() const { return m_sort; }
     void setSortMode(const QString &sort);
     bool foldersFirst() const { return m_foldersFirst; }
@@ -250,6 +263,8 @@ signals:
     void errorChanged();
     void showHiddenChanged();
     void sortModeChanged();
+    void groupByChanged();
+    void groupsChanged();
     void foldersFirstChanged();
     void queryChanged();
     void narrowChanged();
@@ -285,6 +300,10 @@ private:
     mutable bool m_pathIndexDirty = true;
     void ensurePathIndex() const;
     QSet<QString> m_selected;
+    QString m_groupBy = QStringLiteral("none");
+    mutable QVariantList m_groups;
+    mutable bool m_groupsFresh = false;
+    QString headingAt(int row) const;
     // The folders opened in place, by path, and what each was last read to
     // hold. One just opened is in m_expanded until its listing arrives.
     QSet<QString> m_expanded;

@@ -7,6 +7,9 @@ FolioMenu {
 
     // The pane's, so sort order definitions live in one place.
     property var orders: []
+    // The pane's group choices, and its choosing.
+    property var groups: []
+    property var chooseGroup: function (mode) {}
     // The backend of the pane whose folder it sorts.
     property var target: backend
 
@@ -28,5 +31,17 @@ FolioMenu {
         text: qsTr("Folders first")
         checked: !!menu.target.folder.foldersFirst
         onTriggered: menu.target.setFoldersFirst(!menu.target.folder.foldersFirst)
+    }
+    FolioMenu {
+        title: qsTr("Show in Groups")
+        Repeater {
+            model: menu.groups
+            FolioMenuItem {
+                required property var modelData
+                text: modelData.label
+                checked: menu.target.folder.groupBy === modelData.mode
+                onTriggered: menu.chooseGroup(modelData.mode)
+            }
+        }
     }
 }

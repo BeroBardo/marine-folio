@@ -143,6 +143,8 @@ Row {
         source: "SortMenu.qml"
         onLoaded: {
             item.orders = Qt.binding(() => buttons.pane.sortOrders)
+            item.groups = Qt.binding(() => buttons.pane.groupOrders)
+            item.chooseGroup = mode => buttons.pane.chooseGroup(mode)
             item.target = Qt.binding(() => buttons.pane.paneBackend)
             // A press on the button it opens under is left to the button's
             // click, which closes it.

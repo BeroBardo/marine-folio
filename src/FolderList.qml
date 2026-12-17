@@ -29,7 +29,37 @@ FileListView {
     Selecting { id: selecting; view: list; pageStep: Math.max(1, Math.floor(list.height / list.rowHeight) - 1) }
     Keys.onPressed: (event) => selecting.handleKey(event)
 
-    Band { view: list; rowHeight: list.rowHeight }
+    // Show in groups: a heading over each run of rows with the same one.
+    readonly property bool grouped: backend.folder.groupBy !== "none"
+    readonly property int headingHeight: Math.round(38 * theme.textScale)
+    section.property: grouped ? "group" : ""
+    section.criteria: ViewSection.FullString
+    section.delegate: GroupHeading {
+        required property string section
+        width: list.width
+        height: list.headingHeight
+        label: section
+    }
+    // Where row `i` is, headings included.
+    function rowTop(i) {
+        if (!grouped)
+            return i * rowHeight
+        const groups = backend.folder.groups
+        let g = 0
+        while (g + 1 < groups.length && groups[g + 1].start <= i)
+            ++g
+        return i * rowHeight + (g + 1) * headingHeight
+    }
+
+    Band {
+        view: list
+        rowHeight: list.rowHeight
+        rectOf: (i) => Qt.rect(0, list.rowTop(i), list.width, list.rowHeight)
+        rangeFor: (area) => list.grouped ? [0, list.count - 1] : [
+            Math.max(0, Math.floor(area.y / list.rowHeight)),
+            Math.min(list.count - 1, Math.floor((area.y + area.height) / list.rowHeight))
+        ]
+    }
 
     // → opens the selected folder in place, and on one open already steps
     // to its first item; ← closes it, or steps out to the folder the item
